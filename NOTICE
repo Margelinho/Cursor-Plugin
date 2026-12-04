@@ -1,0 +1,10 @@
+puente incluye código adaptado de:
+
+- freema/cursor-plugin-cc (MIT, Copyright (c) 2026 Tomas Grasl):
+  la búsqueda de cursor-agent en Windows (scripts/lib/cursor.mjs).
+
+Y toma ideas de diseño (sin copiar código) de:
+
+- openai/codex-plugin-cc (Apache-2.0, OpenAI): script único detrás de los
+  comandos, revisiones con formato fijo y la regla de no aplicar arreglos
+  sin preguntar.

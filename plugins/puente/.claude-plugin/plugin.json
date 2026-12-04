@@ -1,0 +1,8 @@
+{
+  "name": "puente",
+  "version": "0.1.0",
+  "description": "Claude piensa, Cursor construye, Claude revisa. Delega tareas de código a cursor-agent con respaldo, revisión y deshacer.",
+  "author": { "name": "Margel Pérez (Margelinho)" },
+  "license": "MIT",
+  "keywords": ["cursor", "cursor-agent", "delegacion", "odoo", "revision-de-codigo"]
+}

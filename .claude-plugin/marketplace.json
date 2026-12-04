@@ -1,0 +1,14 @@
+{
+  "name": "margelinho",
+  "owner": {
+    "name": "Margelinho"
+  },
+  "plugins": [
+    {
+      "name": "puente",
+      "source": "./plugins/puente",
+      "description": "Claude piensa, Cursor construye, Claude revisa."
+    }
+  ],
+  "description": "Plugins personales de Margelinho para Claude Code."
+}
