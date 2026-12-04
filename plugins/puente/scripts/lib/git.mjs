@@ -13,6 +13,11 @@ export function repoRoot(cwd) {
   return r.ok ? r.out : null;
 }
 
+/** Rama actual ('' si HEAD está suelto). */
+export function branch(root) {
+  return git(root, ['branch', '--show-current']).out.trim();
+}
+
 /** Mapa ruta -> código de estado (porcelain), incluyendo archivos nuevos. */
 export function status(root) {
   const r = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);

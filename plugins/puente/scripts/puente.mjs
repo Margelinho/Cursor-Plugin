@@ -2,7 +2,7 @@
 // puente: Claude piensa, Cursor construye, Claude revisa.
 // Uso: node puente.mjs <comando> [opciones]
 //   setup [--modelos] [--init]        revisa Node, git y cursor-agent; --init crea AGENTS.md y .puente/config.json
-//   construir --pedido <archivo> [--model m] [--continuar <id>] [--timeout min]
+//   construir --pedido <archivo> [--rama r] [--model m] [--continuar <id>] [--timeout min]
 //   revisar [--tarea <id>|--base <ref>] [--cuestionar] [--enfoque "..."] [--model m]
 //   preguntar --pedido <archivo> | "pregunta"  [--model m]
 //   cuenta                            cuenta de GitHub, remote y llave SSH del repo
@@ -30,9 +30,35 @@ const ALIAS = {
   gpt: 'gpt-5.3-codex',
   codex: 'gpt-5.3-codex',
   gemini: 'gemini-3.1-pro',
-  grok: 'grok-4.7',
+  grok: 'grok-4.7-high-fast',
+  'grok-4.7': 'grok-4.7-high-fast', // id viejo que Cursor no reconoce
   auto: 'auto',
 };
+
+// Grok 4.7 High Fast. Requiere un plan de pago de Cursor; con el plan gratis usa `auto`.
+const MODELO_DEFECTO = 'grok-4.7-high-fast';
+const CONFIG_DEFECTO = { modelo: MODELO_DEFECTO, modeloRevision: '', timeoutMin: 9, ramasProhibidas: [] };
+
+// Archivos que genera Python al compilar: no cuentan como cambios de Cursor.
+const esBasura = (p) => /(^|\/)__pycache__\//.test(p) || /\.py[co]$/.test(p);
+
+/** ¿Cursor rechazó el modelo porque el plan de la cuenta no lo incluye? */
+const esErrorDePlan = (texto) => /model unavailable on|not available on (your|the)? ?\w* ?plan|upgrade your plan/i.test(texto || '');
+
+/** Si el error es por el modelo, explica qué hacer. */
+function pistaModelo(texto, model) {
+  if (!/model/i.test(texto || '')) return '';
+  if (!/cannot use this model|not (found|available|supported|allowed)|invalid|unknown|unavailable|no est[aá] disponible|upgrade|plan/i.test(texto)) return '';
+  return `\n💡 El modelo \`${model}\` no existe o no está disponible en tu cuenta de Cursor. Mira los ids con \`/puente:setup --modelos\` y cámbialo con \`/puente:modelo <id>\`. Con el plan gratis de Cursor solo funciona bien \`/puente:modelo auto\`.`;
+}
+
+/** Error de Cursor resumido: el de modelo inexistente trae la lista entera de modelos. */
+function resumenError(stderr) {
+  const t = (stderr || '').trim();
+  const m = t.match(/Cannot use this model: ([^.\s]+)/);
+  if (m) return `Cursor no reconoce el modelo ${m[1]}.`;
+  return t.slice(-2000);
+}
 
 // ---------- utilidades ----------
 function parseArgs(argv) {
@@ -77,7 +103,7 @@ function puenteDir(root) {
 }
 
 function loadConfig(root) {
-  const def = { modelo: process.env.PUENTE_MODELO || 'grok-4.7', modeloRevision: '', timeoutMin: 9 };
+  const def = { ...CONFIG_DEFECTO, modelo: process.env.PUENTE_MODELO || MODELO_DEFECTO };
   if (!root) return def;
   const p = join(root, '.puente', 'config.json');
   if (!existsSync(p)) return def;
@@ -122,6 +148,7 @@ function changedBetween(root, before) {
   for (const p of paths) {
     const b = before.fp.get(p);
     const a = after.fp.get(p);
+    if (esBasura(p)) continue;
     if (!before.st.has(p) || !after.st.has(p) || a !== b) changed.push(p);
   }
   return changed.sort();
@@ -207,7 +234,7 @@ function cmdSetup(flags) {
     if (flags.init) {
       puenteDir(root);
       const cp = join(root, '.puente', 'config.json');
-      if (!existsSync(cp)) writeFileSync(cp, JSON.stringify({ modelo: 'grok-4.7', modeloRevision: '', timeoutMin: 9 }, null, 2) + '\n');
+      if (!existsSync(cp)) writeFileSync(cp, JSON.stringify(CONFIG_DEFECTO, null, 2) + '\n');
       if (!agents) copyFileSync(join(PLUGIN_ROOT, 'plantillas', 'AGENTS.md'), join(root, 'AGENTS.md'));
       lines.push('', `Creado: .puente/config.json${agents ? '' : ' y AGENTS.md (complétalo con las reglas de este proyecto)'}.`);
     }
@@ -221,6 +248,14 @@ async function cmdConstruir(flags, rest) {
   const cfg = loadConfig(root);
   const pedido = readPrompt(flags, rest);
   const model = resolveModel(flags.model, cfg.modelo);
+  const rama = G.branch(root);
+  if (flags.rama && flags.rama !== true && rama !== flags.rama) {
+    die(`Estás en la rama \`${rama || '(sin rama)'}\`, pero la tarea es para \`${flags.rama}\`. Cambia de rama y vuelve a intentarlo. No envié nada a Cursor.`);
+  }
+  const prohibidas = Array.isArray(cfg.ramasProhibidas) ? cfg.ramasProhibidas : [];
+  if (rama && prohibidas.some((b) => String(b).toLowerCase() === rama.toLowerCase())) {
+    die(`La rama \`${rama}\` está en \`ramasProhibidas\` de .puente/config.json: aquí no se construye. Cambia a una rama de trabajo. No envié nada a Cursor.`);
+  }
   const id = newId();
   puenteDir(root);
 
@@ -236,27 +271,40 @@ async function cmdConstruir(flags, rest) {
   if (!respaldo) die('No pude crear el respaldo con git; no envío la tarea a Cursor.');
 
   const t0 = Date.now();
-  const r = await runTask({ prompt: pedido, model, cwd: root, write: true, resume, timeoutMin: Number(flags.timeout) || cfg.timeoutMin });
-  const res = parseResult(r.stdout);
+  const tarea = (m) => runTask({ prompt: pedido, model: m, cwd: root, write: true, resume, timeoutMin: Number(flags.timeout) || cfg.timeoutMin });
+  let usado = model;
+  let r = await tarea(usado);
+  let res = parseResult(r.stdout);
+  // Si el plan de Cursor no incluye el modelo y no se alcanzó a tocar nada, se reintenta una vez con `auto`.
+  let rechazado = null;
+  if (usado !== 'auto' && esErrorDePlan(`${r.stderr}\n${res.texto}`) && !changedBetween(root, before).length) {
+    rechazado = usado;
+    usado = 'auto';
+    r = await tarea(usado);
+    res = parseResult(r.stdout);
+  }
   const changed = changedBetween(root, before);
   const seg = Math.round((Date.now() - t0) / 1000);
   const ok = r.code === 0 && !res.error && !r.timedOut;
 
   saveRecord(root, {
-    meta: { id, fecha: new Date().toISOString(), modelo: model, sesion: res.sesion, respaldo, archivos: changed, ok, segundos: seg, continuaDe: flags.continuar || null },
+    meta: { id, fecha: new Date().toISOString(), rama: rama || null, modelo: usado, modeloRechazado: rechazado, sesion: res.sesion, respaldo, archivos: changed, ok, segundos: seg, continuaDe: flags.continuar || null },
     pedido,
     respuesta: res.texto || r.stderr,
   });
 
   const out = [`# Tarea ${id} ${ok ? '✅ terminada' : r.timedOut ? '⏱️ se cortó por tiempo' : '❌ falló'}`, ''];
-  out.push(`- Modelo: \`${model}\` · ${seg} s${res.sesion ? ` · sesión \`${res.sesion}\`` : ''}`);
+  out.push(`- Rama: \`${rama || '(sin rama)'}\``);
+  out.push(`- Modelo: \`${usado}\` · ${seg} s${res.sesion ? ` · sesión \`${res.sesion}\`` : ''}`);
+  if (rechazado) out.push(`- ⚠️ Tu plan de Cursor no incluye \`${rechazado}\`, así que se usó \`auto\`. Para no perder ese intento cada vez: \`/puente:modelo auto\`.`);
   out.push(`- Archivos que tocó Cursor (${changed.length}): ${changed.length ? changed.map((f) => '`' + f + '`').join(', ') : 'ninguno'}`);
   out.push(`- Para deshacer: \`/puente:deshacer ${id}\``, '');
   const despues = G.current(root);
   const stat = despues ? G.diffStat(root, respaldo, despues) : '';
   if (stat) out.push('```', stat, '```', '');
   out.push('## Respuesta de Cursor', '', (res.texto || '').trim() || '(sin texto)');
-  if (!ok && r.stderr.trim()) out.push('', '## Error', '```', r.stderr.trim().slice(-2000), '```');
+  if (!ok && r.stderr.trim()) out.push('', '## Error', '```', resumenError(r.stderr), '```');
+  if (!ok) out.push(pistaModelo(`${r.stderr}\n${res.texto}`, usado));
   process.stdout.write(out.join('\n') + '\n');
 }
 
@@ -342,7 +390,7 @@ ${diff}`;
   const { r, res, touched } = await readOnlyRun(root, prompt, model, Number(flags.timeout) || cfg.timeoutMin);
   const out = [`# Revisión ${flags.cuestionar ? 'adversarial ' : ''}de Cursor · \`${model}\``, '', `Alcance: ${label}${cortado ? ' (diff recortado)' : ''}`, ''];
   if (r.code !== 0 || res.error) {
-    out.push('❌ Cursor no pudo completar la revisión.', '```', (r.stderr || res.texto).trim().slice(-2000), '```');
+    out.push('❌ Cursor no pudo completar la revisión.', '```', resumenError(r.stderr || res.texto), '```', pistaModelo(`${r.stderr}\n${res.texto}`, model));
     return process.stdout.write(out.join('\n') + '\n');
   }
   const j = extractJson(res.texto);
@@ -372,7 +420,7 @@ async function cmdPreguntar(flags, rest) {
   const prompt = `Responde en español. Es una consulta de SOLO LECTURA: no modifiques archivos.\n\n${q}`;
   const { r, res, touched } = await readOnlyRun(root, prompt, model, Number(flags.timeout) || cfg.timeoutMin);
   const out = [`# Respuesta de Cursor · \`${model}\``, ''];
-  out.push(r.code === 0 ? res.texto.trim() : `❌ ${(r.stderr || res.texto).trim().slice(-2000)}`);
+  out.push(r.code === 0 ? res.texto.trim() : `❌ ${resumenError(r.stderr || res.texto)}${pistaModelo(`${r.stderr}\n${res.texto}`, model)}`);
   if (touched.length) out.push('', `⚠️ Cambiaron archivos durante una consulta de solo lectura: ${touched.join(', ')}`);
   process.stdout.write(out.join('\n') + '\n');
 }
@@ -452,7 +500,7 @@ function cmdModelo(rest) {
   const p = join(root, '.puente', 'config.json');
   const cur = existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : {};
   cur[key] = val;
-  writeFileSync(p, JSON.stringify({ modelo: 'grok-4.7', modeloRevision: '', timeoutMin: 9, ...cur }, null, 2) + '\n');
+  writeFileSync(p, JSON.stringify({ ...CONFIG_DEFECTO, ...cur }, null, 2) + '\n');
   process.stdout.write(`Listo: ${key === 'modelo' ? 'modelo por defecto' : 'modelo para revisiones'} = \`${resolveModel(val)}\` (en .puente/config.json)\n`);
 }
 

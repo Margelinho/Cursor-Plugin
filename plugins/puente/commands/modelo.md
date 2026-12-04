@@ -8,4 +8,4 @@ allowed-tools: Bash(node:*)
 node "${CLAUDE_PLUGIN_ROOT}/scripts/puente.mjs" modelo $ARGUMENTS
 ```
 
-Atajos: `auto`, `composer`, `rapido`, `sonnet`, `opus`, `gpt`, `gemini`, `grok`. Cualquier otro id se pasa tal cual. Para ver los modelos de la cuenta: `/puente:setup --modelos`.
+Atajos: `auto`, `composer`, `rapido`, `sonnet`, `opus`, `gpt`, `gemini`, `grok`. `grok` es `grok-4.7-high-fast`, el modelo por defecto. Cualquier otro id se pasa tal cual. Para ver los modelos de la cuenta: `/puente:setup --modelos`.

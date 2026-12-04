@@ -15,6 +15,9 @@ Cursor solo sigue indicaciones: no tiene memoria de la conversación ni del proy
 ## Objetivo
 <qué debe quedar funcionando, en 1–3 frases>
 
+## Rama
+Trabaja en la rama `<rama>`, que ya está activa. No cambies de rama ni crees ramas nuevas.
+
 ## Contexto
 <lo mínimo que necesita saber: cómo funciona hoy, funciones o modelos relacionados, decisiones ya tomadas>
 
@@ -43,6 +46,7 @@ Resume en español qué archivos cambiaste y cualquier duda o supuesto que tomas
 - **Tamaño:** máximo ~5 pasos, ~10 archivos y 2 capas (por ejemplo modelo + vista). Si es más, divide en varias tareas y revisa entre cada una.
 - **Concreto:** rutas exactas, nombres de funciones, campos y tipos. Nada de "mejora el código".
 - **Decisiones tomadas:** si ya elegiste librería, nombre o enfoque, dilo. Cursor no debe elegir arquitectura.
+- **Rama y versiones:** di siempre en qué rama se trabaja y las versiones que importan (por ejemplo Odoo 16, Python 3.10). Cursor no las deduce.
 - **Límites explícitos:** qué no tocar, sin dependencias nuevas salvo que lo pidas, sin commit ni push.
 - **No repitas `AGENTS.md`:** Cursor ya lo lee. Solo agrega lo específico de la tarea.
 - **Sin secretos:** nunca pegues tokens, contraseñas ni el contenido de `.env` en el pedido.

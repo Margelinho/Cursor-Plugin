@@ -35,7 +35,7 @@ Plugin de Claude Code que delega tareas de código al agente de Cursor (`cursor-
 | Comando | Para qué |
 |---|---|
 | `/puente:construir <tarea>` | Claude planifica y escribe el pedido, te lo muestra, Cursor lo construye y Claude revisa |
-| `/puente:odoo <necesidad>` | Igual que construir, pero con las reglas de los módulos de Odoo 17 |
+| `/puente:odoo <necesidad>` | Igual que construir, pero para módulos de Odoo: detecta la versión del repo (14 a 19) y aplica sus reglas |
 | `/puente:revisar` | Cursor revisa los cambios en modo de solo lectura (`--tarea <id>`, `--base main`, `--enfoque "..."`) |
 | `/puente:cuestionar [enfoque]` | Revisión adversarial: cuestiona el enfoque, los supuestos y dónde puede fallar |
 | `/puente:preguntar <duda>` | Segunda opinión de Cursor, sin tocar archivos |
@@ -58,7 +58,19 @@ Se busca en este orden:
 1. `--model` en el comando.
 2. `.puente/config.json` del proyecto (`modelo` y `modeloRevision`).
 3. La variable de entorno `PUENTE_MODELO`.
-4. `grok-4.7` (Grok 4.7, requiere plan de pago de Cursor). Con el plan gratis usa `/puente:modelo auto`.
+4. `grok-4.7-high-fast` (Grok 4.7 High Fast, requiere plan de pago de Cursor). Con el plan gratis usa `/puente:modelo auto`.
+
+Si Cursor responde que el modelo no existe o no está en tu plan, puente te dice cómo verlos (`/puente:setup --modelos`) y cambiarlo.
+
+## Rama de trabajo
+
+Antes de delegar, Claude revisa en qué rama estás y le dice a Cursor en cuál trabajar. Si no está claro, te pregunta. El script se detiene si el repo no está en la rama acordada.
+
+Para bloquear ramas donde nunca se debe construir, agrégalas en `.puente/config.json`:
+
+```json
+"ramasProhibidas": ["PROD", "main"]
+```
 
 ## Seguridad
 
@@ -75,7 +87,7 @@ Se busca en este orden:
 ## Archivos que crea en tu proyecto
 
 - `AGENTS.md`: reglas fijas del proyecto. Las leen Cursor y Claude. Este sí conviene subirlo.
-- `.puente/config.json`: el modelo por defecto del proyecto.
+- `.puente/config.json`: el modelo por defecto del proyecto y las ramas prohibidas.
 - `.puente/pedidos/`: los pedidos que se enviaron.
 - `.puente/tareas/<id>.md`: el registro de cada tarea, con pedido, modelo, sesión, archivos, respuesta y respaldo.
 
